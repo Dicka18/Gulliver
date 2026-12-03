@@ -1,5 +1,7 @@
 import asyncio
 import json
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -116,6 +118,71 @@ def test_cli_sql_from_file(demo_db, state, tmp_path, capsys):
     assert main(["--dsn", demo_db, "--json", "run", "-f", str(q)]) == 0
     data = json.loads(capsys.readouterr().out)
     assert data["actual"]["rows"] == 8
+
+
+@pytest.mark.parametrize(("command", "options"), [
+    ("translate", ["--to", "bigquery"]),
+    ("preflight", []),
+    ("rehearse", []),
+    ("run", []),
+    ("incremental", ["--time-column", "ts", "--no-savings"]),
+])
+@pytest.mark.parametrize(("filename", "exists"), [("existing.sql", True), ("missing.SQL", False)])
+def test_cli_rejects_positional_sql_filename(demo_db, state, tmp_path, command, options, filename, exists):
+    sql_path = f"models/{filename}"
+    if exists:
+        file_path = tmp_path / sql_path
+        file_path.parent.mkdir()
+        file_path.write_text("SELECT 1\n", encoding="utf-8")
+
+    result = subprocess.run(
+        [sys.executable, "-m", "gulliver.cli", "--dsn", demo_db, command, sql_path, *options],
+        input="",
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+
+    assert not any((state / "receipts").glob("*.json"))
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert result.stderr.strip() == (
+        f'gulliver: "{sql_path}" looks like a file name, not SQL. '
+        f"Use -f {sql_path} to read the SQL from a file."
+    )
+
+
+@pytest.mark.parametrize(("sql_args", "stdin", "expected"), [
+    (["SELECT 1"], "", "SELECT 1"),
+    (["SELECT\tproject.sql"], "", "SELECT project.sql"),
+    (["-"], "SELECT 1\n", "SELECT 1"),
+    ([], "SELECT 1\n", "SELECT 1"),
+    (["-f", "query.sql"], "", "SELECT 2"),
+])
+def test_cli_translate_sql_input_modes(state, tmp_path, sql_args, stdin, expected):
+    (tmp_path / "query.sql").write_text("SELECT 2\n", encoding="utf-8")
+
+    result = subprocess.run(
+        [sys.executable, "-m", "gulliver.cli", "translate", "--to", "bigquery", "--json", *sql_args],
+        input=stdin,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=30,
+    )
+
+    assert result.returncode == 0, result.stderr
+    data = json.loads(result.stdout)
+    assert data["status"] == "ok"
+    assert " ".join(data["sql"].split()) == expected
+
+
+@pytest.mark.parametrize("command", ["lint", "fix"])
+def test_cli_lint_and_fix_keep_sql_path_detection(state, capsys, command):
+    # Quoted identifiers fall outside the existing file-mode heuristic.
+    assert main([command, 'a."b".sql', "--json"]) == 2
+    assert json.loads(capsys.readouterr().out)["status"] == "block"
 
 
 def test_tool_export_formats():

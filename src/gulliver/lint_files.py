@@ -37,15 +37,10 @@ from sqlglot.dialects.dialect import Dialect
 from sqlglot.errors import SqlglotError
 from sqlglot.tokens import Token, TokenType
 
-from .config import ConfigError, find_config_file, table_section
+from .config import ConfigError, find_config_file, read_config_file, table_section
 from .lineage import BLOCK_RE, COMMENT_RE, CONFIG_RE, EXPR_RE, REF_RE, SOURCE_RE, THIS_RE
 from .lint import RULES, SEVERITY_ORDER, Finding, lint
 from .sqlsafety import SYNTAX_ERROR_NEXT_STEP, classify, parse_error_reason
-
-try:  # Python 3.11+
-    import tomllib  # type: ignore[import-not-found]
-except ModuleNotFoundError:  # pragma: no cover - Python 3.10
-    import tomli as tomllib  # type: ignore[no-redef]
 
 META_RULES = {"GV900": "parse-error", "GV901": "unused-ignore"}
 SEVERITIES = ("error", "warn", "info")
@@ -145,8 +140,7 @@ def load_lint_config(config_path: str | os.PathLike[str] | None = None) -> LintC
     path = find_config_file(config_path)
     if path is None:
         return LintConfig()
-    with path.open("rb") as fh:
-        data = tomllib.load(fh)
+    data = read_config_file(path)
     return lint_config_from_mapping(table_section(data, "lint"), path.resolve().parent)
 
 
@@ -927,6 +921,11 @@ def read_baseline(path: str | os.PathLike[str]) -> list[dict[str, Any]]:
     except FileNotFoundError:
         raise ValueError(f"Baseline file not found: {path}. Create it with --write-baseline.") from None
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        if isinstance(exc, OSError) and Path(path).is_dir():
+            raise ValueError(
+                f"Baseline file {path} is a folder. Give the path of the baseline file, "
+                "for example --baseline .gulliver-baseline.json."
+            ) from None
         raise ValueError(f"Baseline file {path} is not valid JSON ({exc}). Recreate it with --write-baseline.") from None
     entries = doc.get("entries") if isinstance(doc, dict) else None
     if not isinstance(entries, list) or doc.get("version") != BASELINE_VERSION:

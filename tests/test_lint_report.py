@@ -865,6 +865,23 @@ def test_missing_or_invalid_baseline_is_an_error(state, tmp_path, capsys):
     assert "not a Gulliver baseline" in capsys.readouterr().out
 
 
+def test_folder_baseline_reports_clear_error_and_valid_json(state, tmp_path, capsys):
+    _baseline_project(tmp_path)
+    (tmp_path / "d").mkdir()
+    capsys.readouterr()
+
+    assert main(["lint", "models", "--baseline", "d", "--json"]) == 1
+    data = json.loads(capsys.readouterr().out)
+    assert data["status"] == "error"
+    assert "is a folder" in data["error"]
+    assert "not valid JSON" not in data["error"]
+    assert ".gulliver-baseline.json" in data["error"]
+    assert data["next_step"]
+
+    assert main(["lint", "models", "--baseline", "d"]) == 1
+    assert "is a folder" in capsys.readouterr().out
+
+
 def test_baseline_from_toml_is_relative_to_the_toml_and_works_from_a_subfolder(state, tmp_path, monkeypatch, capsys):
     _write(tmp_path / "gulliver.toml", '[lint]\nbaseline = "gulliver-baseline.json"\n')
     _baseline_project(tmp_path)

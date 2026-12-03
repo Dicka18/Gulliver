@@ -26,6 +26,15 @@ def _read_sql(args: argparse.Namespace) -> str:
         return sys.stdin.read()
     if not args.sql:
         raise SystemExit("gulliver: give SQL as an argument, with -f file.sql, or on stdin")
+    if (
+        getattr(args, "command", None) not in ("lint", "fix")
+        and args.sql.lower().endswith(".sql")
+        and not any(char.isspace() for char in args.sql)
+    ):
+        raise SystemExit(
+            f'gulliver: "{args.sql}" looks like a file name, not SQL. '
+            f"Use -f {args.sql} to read the SQL from a file."
+        )
     return args.sql
 
 
