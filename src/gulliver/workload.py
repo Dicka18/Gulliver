@@ -452,7 +452,8 @@ _FILE_COLUMNS = {
 def read_file(path: str, days: float) -> History:
     target = Path(path).expanduser()
     if target.is_dir():
-        example = f"{path.rstrip('/\\\\') or path}/queries.csv"
+        folder = path.rstrip("/\\") or path
+        example = f"{folder}/queries.csv"
         raise SourceError(
             _error(
                 f"{path} is a folder, not a file",
